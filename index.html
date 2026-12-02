@@ -182,6 +182,64 @@
 })();
 
 /* =====================================================================
+   NTFY — a quiet ping to the phone when the lily is visited
+   subscribe in the ntfy app to the topic  noni-lily-o526rgxncx  (server ntfy.sh)
+   ===================================================================== */
+window.noniPing = (function () {
+    'use strict';
+    const LIVE_TOPIC = 'noni-lily-o526rgxncx';
+    const q = new URLSearchParams(location.search);
+    const local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+    // a local preview pings nothing unless handed a scratch topic (?topic=...), so testing never buzzes the real phone
+    const topic = local ? q.get('topic') : LIVE_TOPIC;
+    let muted = !topic, visits = 1;
+    try {
+        // open the link once with ?me in your own browsers and they never ping again (?me=off undoes it)
+        if (q.has('me')) {
+            if (q.get('me') === 'off') localStorage.removeItem('noniLilyMuted'); else localStorage.setItem('noniLilyMuted', '1');
+            history.replaceState(null, '', location.pathname);
+        }
+        if (localStorage.getItem('noniLilyMuted') === '1') muted = true;
+        visits = (parseInt(localStorage.getItem('noniLilyVisits'), 10) || 0) + 1;
+        localStorage.setItem('noniLilyVisits', String(visits));
+    } catch (e) { /* private mode: still pings, just can't count visits */ }
+
+    const sent = {};
+    function ping(key, title, body, tag, beacon) {
+        if (muted || sent[key]) return;
+        sent[key] = true;
+        const url = 'https://ntfy.sh/' + encodeURIComponent(topic) +
+            '?title=' + encodeURIComponent(title) + '&tags=' + encodeURIComponent(tag);
+        try {   // a plain-text POST needs no CORS preflight, and the reply is never read
+            if (beacon && navigator.sendBeacon && navigator.sendBeacon(url, body)) return;
+            fetch(url, { method: 'POST', body: body, mode: 'no-cors', keepalive: true }).catch(function () {});
+        } catch (e) {}
+    }
+
+    const phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+                  !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);
+    // a visit counts once the page has really been looked at for 3 s, which skips link previews and pre-renders
+    let shown = 0;
+    setInterval(function () {
+        if (document.visibilityState !== 'visible') return;
+        if (++shown === 3) ping('open', 'انفتح موقع نوني',
+            (visits > 1 ? 'الزيارة رقم ' + visits : 'أول زيارة ✨') + ' · ' + (phone ? 'من جوال 📱' : 'من كمبيوتر 💻'), 'blossom');
+    }, 1000);
+    function leave() {
+        if (!sent.open || shown < 10) return;
+        const m = Math.floor(shown / 60), s = shown % 60;
+        ping('bye', 'مدة المشاهدة', (m ? m + ' د ' : '') + s + ' ث', 'crescent_moon', true);
+    }
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') leave(); });
+    window.addEventListener('pagehide', leave);
+
+    return {
+        secret: function () { ping('secret', 'انكشفت المفاجأة', 'ظهرت عبارة «for Noni ♡» المخفية في قلب الزهرة', 'sparkling_heart'); },
+        photo: function () { ping('photo', 'انحفظت صورة من الموقع', 'صورة الزنبقة مع الجملة', 'camera'); }
+    };
+})();
+
+/* =====================================================================
    THE GARDEN
    ===================================================================== */
 (function () {
@@ -1266,6 +1324,7 @@
             document.body.appendChild(a); a.click();
             setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
             toast('📷  saved');
+            window.noniPing.photo();
         }, 'image/png');
     }
 
@@ -1487,6 +1546,7 @@
         // ---- the secret shows itself only up close
         let rev = clamp((4.2 - zoom) / 1.6, 0, 1);
         keepsake.visible = rev > 0.001;
+        if (rev > 0.85) window.noniPing.secret();
         if (keepsake.visible) {
             keepsake.material.opacity = rev * rev * (0.94 + Math.sin(time * 1.7) * 0.06);
             // hovers just in front of the lily's heart, inside the frame at every close zoom,
